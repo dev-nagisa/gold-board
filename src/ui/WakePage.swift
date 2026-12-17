@@ -43,6 +43,11 @@ final class WakePage: NSView {
 
         hint.font = Tokens.text(10)
         hint.textColor = Tokens.muted(0.4)
+        hint.maximumNumberOfLines = 2
+        hint.lineBreakMode = .byWordWrapping
+        hint.usesSingleLineMode = false
+        hint.cell?.wraps = true
+        hint.cell?.isScrollable = false
 
         command.font = Tokens.number(9.5)
         command.textColor = Tokens.muted(0.32)
@@ -50,9 +55,17 @@ final class WakePage: NSView {
         arrow.font = Tokens.text(11)
         arrow.textColor = Tokens.muted(0.45)
 
+        let tooltips: [String: String] = [
+            "i": "无论是否接电源，系统空闲时都不进入睡眠（不阻止合盖或手动睡眠）",
+            "d": "显示器不会自动关闭",
+            "m": "磁盘空闲时也不休眠",
+            "s": "只在插电时防止系统睡眠，拔掉电源后恢复正常",
+            "u": "模拟用户正在操作：会唤醒屏幕，并阻止屏幕空闲熄灭",
+        ]
         for flag in WakeController.flagOrder {
             let chip = Chip(title: flag)
             chip.onClick = { [weak self] in self?.toggleFlag(flag) }
+            chip.toolTip = tooltips[flag]
             chips.append(chip)
         }
 
@@ -110,21 +123,21 @@ final class WakePage: NSView {
         for (index, chip) in chips.enumerated() {
             chip.frame = NSRect(x: CGFloat(index) * 32, y: 96, width: 26, height: 20)
         }
-        hint.frame = NSRect(x: 0, y: 120, width: bounds.width, height: 14)
+        hint.frame = NSRect(x: 0, y: 118, width: bounds.width, height: 28)
 
-        durationRow.frame = NSRect(x: 0, y: 142, width: bounds.width, height: 24)
+        durationRow.frame = NSRect(x: 0, y: 152, width: bounds.width, height: 24)
         for (index, button) in durationButtons.enumerated() {
             button.frame = NSRect(x: CGFloat(index) * 54, y: 0, width: 50, height: 24)
         }
-        rangeRow.frame = NSRect(x: 0, y: 142, width: bounds.width, height: 24)
+        rangeRow.frame = NSRect(x: 0, y: 152, width: bounds.width, height: 24)
         startPopup.frame = NSRect(x: 0, y: 0, width: 92, height: 22)
         arrow.frame = NSRect(x: 98, y: 2, width: 16, height: 18)
         endPopup.frame = NSRect(x: 118, y: 0, width: 92, height: 22)
 
-        action.frame = NSRect(x: 0, y: 176, width: 120, height: 26)
-        lockLabel.frame = NSRect(x: 0, y: 212, width: 130, height: 16)
-        lockToggle.frame = NSRect(x: bounds.width - 28, y: 212, width: 28, height: 16)
-        command.frame = NSRect(x: 0, y: 238, width: bounds.width, height: 14)
+        action.frame = NSRect(x: 0, y: 184, width: 120, height: 26)
+        lockLabel.frame = NSRect(x: 0, y: 218, width: 130, height: 16)
+        lockToggle.frame = NSRect(x: bounds.width - 28, y: 218, width: 28, height: 16)
+        command.frame = NSRect(x: 0, y: 242, width: bounds.width, height: 14)
     }
 
     // MARK: - 状态
@@ -141,7 +154,9 @@ final class WakePage: NSView {
         for (index, chip) in chips.enumerated() {
             chip.isOn = settings.wakeFlags.contains(WakeController.flagOrder[index])
         }
-        hint.stringValue = "i 闲置 · d 屏幕 · m 磁盘 · s 系统 · u 活动"
+        let labels = WakeController.flagOrder.map { "\($0) \(WakeController.flagTitles[$0] ?? "")" }
+        hint.stringValue = labels.prefix(2).joined(separator: " · ")
+            + "\n" + labels.dropFirst(2).joined(separator: " · ")
         for (index, button) in durationButtons.enumerated() {
             let selected = abs(settings.wakeSeconds - durations[index].seconds) < 1
             button.filled = selected

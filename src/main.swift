@@ -161,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ note: Notification) {
         clock?.invalidate()
         feed.stop()
-        // 退出前把锁屏期间压低的亮度还回去，避免下次开机是黑屏。
+        // 退出前把锁屏期间压低的亮度与断开的外接屏还回去，避免下次开机是黑屏。
         ScreenLockWatcher.shared.stop()
     }
 

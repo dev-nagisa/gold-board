@@ -4,10 +4,11 @@ import AppKit
 final class WakeController {
     static let shared = WakeController()
 
-    /// 当前可选参数，界面 chip 用同一份定义。
+    /// 当前可选参数：chip 顺序、唤醒页提示与右键菜单共用同一份顺序和文案。
     static let flagOrder = ["i", "d", "m", "s", "u"]
     static let flagTitles: [String: String] = [
-        "i": "闲置不睡", "d": "屏幕不睡", "m": "磁盘不睡", "s": "系统不睡", "u": "声明用户活动",
+        "i": "空闲不休眠", "d": "屏幕不熄灭", "m": "磁盘不休眠",
+        "s": "接电源时不休眠", "u": "模拟操作",
     ]
 
     private var process: Process?
