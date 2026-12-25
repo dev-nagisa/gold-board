@@ -1,10 +1,10 @@
 import AppKit
 
-/** 浮卡第二页：caffeinate 唤醒定时器（时间段 / 倒计时）。 */
+/** 浮卡第二页：caffeinate 唤醒定时器（时间段 / 倒计时 / 永远）。 */
 final class WakePage: NSView {
     private let title = NSTextField(labelWithString: "保持系统唤醒")
     private let state = NSTextField(labelWithString: "未开启")
-    private let segmented = Segmented(items: ["时间段", "倒计时"])
+    private let segmented = Segmented(items: ["时间段", "倒计时", "永远"])
     private let remaining = NSTextField(labelWithString: "--:--:--")
     private let ring = RingView()
     private var chips: [Chip] = []
@@ -32,9 +32,10 @@ final class WakePage: NSView {
         state.textColor = Tokens.muted(0.42)
         state.alignment = .right
 
-        segmented.select(SettingsStore.shared.value.wakeMode == "range" ? 0 : 1, notify: false)
+        segmented.select(Self.modeIndex(SettingsStore.shared.value.wakeMode), notify: false)
         segmented.onSelect = { [weak self] index in
-            SettingsStore.shared.update { $0.wakeMode = index == 0 ? "range" : "countdown" }
+            let modes = ["range", "countdown", "forever"]
+            SettingsStore.shared.update { $0.wakeMode = modes[min(index, modes.count - 1)] }
             self?.refresh()
         }
 
@@ -147,8 +148,9 @@ final class WakePage: NSView {
         let settings = SettingsStore.shared.value
         let wake = WakeController.shared
         let rangeMode = settings.wakeMode == "range"
-        segmented.select(rangeMode ? 0 : 1, notify: false)
-        durationRow.isHidden = rangeMode
+        let foreverMode = settings.wakeMode == "forever"
+        segmented.select(Self.modeIndex(settings.wakeMode), notify: false)
+        durationRow.isHidden = settings.wakeMode != "countdown"
         rangeRow.isHidden = !rangeMode
 
         for (index, chip) in chips.enumerated() {
@@ -186,9 +188,15 @@ final class WakePage: NSView {
             ring.progress = 0
             ring.isHidden = true
         } else {
-            remaining.stringValue = rangeMode
-                ? String(format: "%@ → %@", Self.timeTitle(settings.wakeStartMinute), Self.timeTitle(settings.wakeEndMinute))
-                : Self.durationText(settings.wakeSeconds)
+            if foreverMode {
+                remaining.stringValue = "∞"
+            } else if rangeMode {
+                remaining.stringValue = String(format: "%@ → %@",
+                                               Self.timeTitle(settings.wakeStartMinute),
+                                               Self.timeTitle(settings.wakeEndMinute))
+            } else {
+                remaining.stringValue = Self.durationText(settings.wakeSeconds)
+            }
             remaining.textColor = Tokens.muted(0.4)
             ring.isHidden = true
         }
@@ -218,6 +226,10 @@ final class WakePage: NSView {
             }
             if settings.wakeFlags.isEmpty { settings.wakeFlags = ["i"] }
         }
+        // 无限唤醒期间改参数立即重启 caffeinate，让新参数马上生效。
+        if WakeController.shared.isPermanent {
+            WakeController.shared.start(flags: SettingsStore.shared.value.wakeFlags, seconds: nil, until: nil)
+        }
         refresh()
     }
 
@@ -242,6 +254,8 @@ final class WakePage: NSView {
         let flags = settings.wakeFlags
         if settings.wakeMode == "countdown" {
             wake.start(flags: flags, seconds: settings.wakeSeconds, until: nil)
+        } else if settings.wakeMode == "forever" {
+            wake.start(flags: flags, seconds: nil, until: nil)
         } else {
             let now = Date()
             var calendar = Calendar.current
@@ -263,6 +277,14 @@ final class WakePage: NSView {
     private static func durationText(_ seconds: TimeInterval) -> String {
         let total = Int(seconds.rounded())
         return String(format: "%02d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
+    }
+
+    private static func modeIndex(_ mode: String) -> Int {
+        switch mode {
+        case "range": return 0
+        case "forever": return 2
+        default: return 1
+        }
     }
 }
 

@@ -37,7 +37,7 @@ struct AppSettings: Codable {
     var buttonSymbol: String = "cup.and.saucer"
     /// 上次使用过的 caffeinate 参数（单字母集合，如 ["i"]）。
     var wakeFlags: [String] = ["i"]
-    /// countdown | range
+    /// countdown | range | forever
     var wakeMode: String = "countdown"
     /// 倒计时秒数。
     var wakeSeconds: Double = 3600
@@ -45,7 +45,7 @@ struct AppSettings: Codable {
     var wakeStartMinute: Int = 0
     var wakeEndMinute: Int = 120
 
-    /// 锁屏 10 秒后把内置屏亮度压到 0 并断开外接屏，解锁恢复。
+    /// 锁屏 10 秒后把内置屏亮度压到 0，5 分钟后断开外接屏，解锁恢复。
     var dimOnLock: Bool = true
 
     /// 触控板震动总开关。

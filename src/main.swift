@@ -266,6 +266,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             wake.stop()
         } else if settings.wakeMode == "countdown" {
             wake.start(flags: settings.wakeFlags, seconds: settings.wakeSeconds, until: nil)
+        } else if settings.wakeMode == "forever" {
+            wake.start(flags: settings.wakeFlags, seconds: nil, until: nil)
         } else {
             let calendar = Calendar.current
             let startOfDay = calendar.startOfDay(for: Date())
@@ -310,6 +312,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 (WakeController.flagOrder.firstIndex(of: a) ?? 9) < (WakeController.flagOrder.firstIndex(of: b) ?? 9)
             }
             if settings.wakeFlags.isEmpty { settings.wakeFlags = ["i"] }
+        }
+        // 无限唤醒期间改参数立即重启 caffeinate，让新参数马上生效。
+        if wake.isPermanent {
+            wake.start(flags: store.value.wakeFlags, seconds: nil, until: nil)
         }
     }
 

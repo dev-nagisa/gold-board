@@ -49,6 +49,9 @@ final class WakeController {
         return false
     }
 
+    /// 无限唤醒：正在运行且没有到期时间。
+    var isPermanent: Bool { isRunning && endsAt == nil }
+
     /// 剩余秒数；无到期时间（无限唤醒）返回 nil。
     var remaining: TimeInterval? {
         guard isRunning, let endsAt else { return nil }
@@ -78,13 +81,15 @@ final class WakeController {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/caffeinate")
         task.arguments = args
-        task.terminationHandler = { [weak self] _ in
+        task.terminationHandler = { [weak self] finished in
             DispatchQueue.main.async {
-                self?.process = nil
-                self?.startedAt = nil
-                self?.endsAt = nil
-                self?.clearState()
-                self?.onChange?()
+                // 只处理当前进程的退出：切换模式时会先停旧进程再起新进程，旧回调不能清掉新状态。
+                guard let self, self.process === finished else { return }
+                self.process = nil
+                self.startedAt = nil
+                self.endsAt = nil
+                self.clearState()
+                self.onChange?()
             }
         }
         do {

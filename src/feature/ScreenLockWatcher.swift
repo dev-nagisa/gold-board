@@ -39,9 +39,9 @@ enum BuiltinBrightness {
 }
 
 /**
- 锁屏后延时熄屏：监听系统锁屏/解锁通知，10 秒后处理显示器。
+ 锁屏后延时熄屏：监听系统锁屏/解锁通知，10 秒后熄灭内置屏，5 分钟后再断开外接屏。
 
-  - 私有 API 可用且有内置屏亮着：先软断开外接屏（等效拔 HDMI），再把内置屏亮度压到 0。
+  - 有内置屏亮着：10 秒后把内置屏亮度压到 0；私有 API 可用时，锁屏满 5 分钟再软断开外接屏（等效拔 HDMI）。
   - 不调用 displaysleepnow：显示器保持逻辑点亮（配合 caffeinate -d），避免系统按空闲计时进入休眠。
   - 合盖或无内置屏：无法安全压亮度，不处理，避免断开唯一显示源导致黑屏。
  - 私有 API 不可用/断开失败：保持旧逻辑，只把内置屏亮度降到 0，外接屏保持点亮。
@@ -57,9 +57,12 @@ final class ScreenLockWatcher: NSObject {
 
     /// 锁屏后等待多久再熄屏，留出解锁反悔的余地。
     private let delay: TimeInterval = 10
+    /// 锁屏后等待多久再断开外接屏（从锁屏起算）。
+    private let externalDelay: TimeInterval = 300
     /// 旧逻辑：上次熄屏前记下的内置屏亮度，用于解锁恢复。
     private var savedLevel: Float?
     private var pendingDim: DispatchWorkItem?
+    private var pendingDisconnect: DispatchWorkItem?
     /// 本轮锁屏的处理结果，避免 5 秒轮询重复触发。
     private var lockOffMode: LockOffMode = .none
     /// 当前锁屏周期内软断开失败的显示器，避免反复尝试同一声明不支持断开的设备。
@@ -161,6 +164,8 @@ final class ScreenLockWatcher: NSObject {
     private func resetLockCycle() {
         pendingDim?.cancel()
         pendingDim = nil
+        pendingDisconnect?.cancel()
+        pendingDisconnect = nil
         displayChangeWork?.cancel()
         displayChangeWork = nil
         failedDisconnectIDs.removeAll()
@@ -217,7 +222,7 @@ final class ScreenLockWatcher: NSObject {
 
     /**
      锁屏到点后的逻辑：
-     - 内置屏亮着：先把内置屏亮度压到 0；私有 API 可用时同时软断开外接屏。
+     - 内置屏亮着：先把内置屏亮度压到 0；私有 API 可用时再安排锁屏满 5 分钟断开外接屏。
      - 合盖/无内置屏：不处理，避免把唯一显示源断掉。
      - 不调用 displaysleepnow，保持显示器逻辑点亮（配合 caffeinate -d）避免系统空闲休眠。
      */
@@ -225,21 +230,40 @@ final class ScreenLockWatcher: NSObject {
         failedDisconnectIDs.removeAll()
         lockOffMode = .none
         guard ExternalDisplays.builtinActive else { return }
-        var disconnected = false
+        guard dimFallback() else { return }
+        lockOffMode = .dimmed
         if ExternalDisplays.isAvailable {
-            let targets = ExternalDisplays.connectedExternals()
-            let changed = ExternalDisplays.disconnectExternals(targets)
-            if targets.isEmpty || !changed.isEmpty {
-                disconnected = true
-            } else {
-                // 私有接口在但外接屏全部断开失败：外接保持点亮，只压内置屏亮度
-                NSLog("GoldFloat: external display disconnect failed, keeping external on")
-            }
+            scheduleDisconnect()
         }
-        guard dimFallback() else {
+    }
+
+    /** 内置屏熄灭后，等到锁屏满 externalDelay 再断开外接屏；期间解锁则取消。 */
+    private func scheduleDisconnect() {
+        pendingDisconnect?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingDisconnect = nil
+            self.disconnectExternalsAfterDelay()
+        }
+        pendingDisconnect = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, externalDelay - delay), execute: work)
+    }
+
+    /** 延时到点：内置屏仍亮着（未合盖）才断开外接屏，断开后补写内置屏 0 亮度。 */
+    private func disconnectExternalsAfterDelay() {
+        guard Self.isLocked, store.value.dimOnLock, lockOffMode == .dimmed,
+              ExternalDisplays.isAvailable, ExternalDisplays.builtinActive else { return }
+        let targets = ExternalDisplays.connectedExternals()
+        let changed = ExternalDisplays.disconnectExternals(targets)
+        guard targets.isEmpty || !changed.isEmpty else {
+            // 私有接口在但外接屏全部断开失败：外接保持点亮
+            NSLog("GoldFloat: external display disconnect failed, keeping external on")
             return
         }
-        lockOffMode = disconnected ? .dimmedDisconnected : .dimmed
+        failedDisconnectIDs.formUnion(targets.filter { !changed.contains($0) })
+        lockOffMode = .dimmedDisconnected
+        // 拓扑变化可能改写亮度，锁屏期间保持内置屏为 0
+        BuiltinBrightness.write(0)
     }
 
     /// 无私有 API / 断开失败时的旧逻辑：把内置屏亮度压到 0；读不到亮度返回 false 以便下轮重试。
